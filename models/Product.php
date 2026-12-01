@@ -12,6 +12,16 @@ class Product extends BaseModel
 
     public function catalog(array $filters, string $sort, int $page, int $perPage): array
     {
+        [$whereSql, $params] = $this->filters($filters);
+        $sortSql = $this->sort($sort);
+        $total = $this->count($whereSql, $params);
+        $items = $this->fetch($whereSql, $params, $sortSql, $page, $perPage);
+
+        return ['items' => $items, 'total' => $total];
+    }
+
+    private function filters(array $filters): array
+    {
         $where = ['p.deleted_at IS NULL', 'p.is_active = 1'];
         $params = [];
 
@@ -21,48 +31,58 @@ class Product extends BaseModel
             $params['q_name'] = $search;
             $params['q_desc'] = $search;
         }
-        if (!empty($filters['category'])) {
-            $where[] = 'p.category_id = :category';
-            $params['category'] = (int) $filters['category'];
+
+        $fields = [
+            'category' => 'p.category_id',
+            'material' => 'p.material',
+            'color' => 'p.color',
+            'type' => 'c.slug',
+        ];
+        foreach ($fields as $key => $column) {
+            if (empty($filters[$key])) {
+                continue;
+            }
+
+            $where[] = "$column = :$key";
+            $params[$key] = $key === 'category' ? (int) $filters[$key] : $filters[$key];
         }
-        if (!empty($filters['material'])) {
-            $where[] = 'p.material = :material';
-            $params['material'] = $filters['material'];
-        }
-        if (!empty($filters['color'])) {
-            $where[] = 'p.color = :color';
-            $params['color'] = $filters['color'];
-        }
-        if (!empty($filters['type'])) {
-            $where[] = 'c.slug = :type';
-            $params['type'] = $filters['type'];
-        }
+
         if (!empty($filters['in_stock'])) {
             $where[] = 'p.stock > 0';
         }
-        if (isset($filters['price_min']) && $filters['price_min'] !== '') {
-            $where[] = 'p.price >= :price_min';
-            $params['price_min'] = (float) $filters['price_min'];
-        }
-        if (isset($filters['price_max']) && $filters['price_max'] !== '') {
-            $where[] = 'p.price <= :price_max';
-            $params['price_max'] = (float) $filters['price_max'];
+
+        foreach (['price_min' => '>=', 'price_max' => '<='] as $key => $operator) {
+            if (!isset($filters[$key]) || $filters[$key] === '') {
+                continue;
+            }
+
+            $where[] = "p.price $operator :$key";
+            $params[$key] = (float) $filters[$key];
         }
 
+        return [implode(' AND ', $where), $params];
+    }
+
+    private function sort(string $sort): string
+    {
         $sortMap = [
             'price_asc' => 'p.price ASC',
             'price_desc' => 'p.price DESC',
             'name_asc' => 'p.name ASC',
             'date_desc' => 'p.created_at DESC',
         ];
-        $sortSql = $sortMap[$sort] ?? $sortMap['date_desc'];
+        return $sortMap[$sort] ?? $sortMap['date_desc'];
+    }
 
-        $whereSql = implode(' AND ', $where);
-
+    private function count(string $whereSql, array $params): int
+    {
         $countStmt = $this->db->prepare("SELECT COUNT(*) FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE {$whereSql}");
         $countStmt->execute($params);
-        $total = (int) $countStmt->fetchColumn();
+        return (int) $countStmt->fetchColumn();
+    }
 
+    private function fetch(string $whereSql, array $params, string $sortSql, int $page, int $perPage): array
+    {
         $offset = max(0, ($page - 1) * $perPage);
         $sql = "SELECT p.*, c.name AS category_name, (SELECT image_path FROM product_images WHERE product_id=p.id AND deleted_at IS NULL ORDER BY sort_order, id LIMIT 1) AS image FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE {$whereSql} ORDER BY {$sortSql} LIMIT :lim OFFSET :off";
         $stmt = $this->db->prepare($sql);
@@ -75,7 +95,7 @@ class Product extends BaseModel
         $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
         $stmt->execute();
 
-        return ['items' => $stmt->fetchAll(), 'total' => $total];
+        return $stmt->fetchAll();
     }
 
     public function findBySlug(string $slug): ?array
