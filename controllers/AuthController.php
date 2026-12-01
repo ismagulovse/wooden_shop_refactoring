@@ -19,7 +19,29 @@ class AuthController extends BaseController
     {
         verify_csrf();
 
-        $data = [
+        $data = $this->formData();
+        $errors = $this->validate($data);
+
+        $userModel = $this->users ?? new User();
+        if ($userModel->findByEmail($data['email'])) {
+            $errors[] = 'Пользователь с таким email уже существует.';
+        }
+
+        if ($errors) {
+            flash('auth', implode(' ', $errors), 'error');
+            $this->redirect('/register');
+        }
+
+        $user = $this->createUser($userModel, $data);
+        $this->signIn($user);
+
+        flash('main', 'Регистрация успешна. Добро пожаловать в Wooden!');
+        $this->redirect('/profile');
+    }
+
+    private function formData(): array
+    {
+        return [
             'first_name' => trim($_POST['first_name'] ?? ''),
             'last_name' => trim($_POST['last_name'] ?? ''),
             'email' => trim($_POST['email'] ?? ''),
@@ -27,7 +49,10 @@ class AuthController extends BaseController
             'password' => $_POST['password'] ?? '',
             'password_confirm' => $_POST['password_confirm'] ?? '',
         ];
+    }
 
+    private function validate(array $data): array
+    {
         $errors = [];
 
         if ($data['first_name'] === '' || $data['last_name'] === '') {
@@ -46,16 +71,11 @@ class AuthController extends BaseController
             $errors[] = 'Пароли не совпадают.';
         }
 
-        $userModel = $this->users ?? new User();
-        if ($userModel->findByEmail($data['email'])) {
-            $errors[] = 'Пользователь с таким email уже существует.';
-        }
+        return $errors;
+    }
 
-        if ($errors) {
-            flash('auth', implode(' ', $errors), 'error');
-            $this->redirect('/register');
-        }
-
+    private function createUser(User $userModel, array $data): ?array
+    {
         $userId = $userModel->create([
             'first_name' => $data['first_name'],
             'last_name' => $data['last_name'],
@@ -64,7 +84,11 @@ class AuthController extends BaseController
             'password_hash' => password_hash($data['password'], PASSWORD_DEFAULT),
         ]);
 
-        $user = $userModel->findById($userId);
+        return $userModel->findById($userId);
+    }
+
+    private function signIn(?array $user): void
+    {
         $_SESSION['user'] = [
             'id' => $user['id'],
             'first_name' => $user['first_name'],
@@ -73,9 +97,6 @@ class AuthController extends BaseController
             'role' => $user['role'],
             'status' => $user['status'],
         ];
-
-        flash('main', 'Регистрация успешна. Добро пожаловать в Wooden!');
-        $this->redirect('/profile');
     }
 
     protected function redirect(string $path): void
