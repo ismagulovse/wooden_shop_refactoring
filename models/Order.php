@@ -9,71 +9,101 @@ class Order extends BaseModel
         $this->db->beginTransaction();
 
         try {
-            // Блокировка корзины сериализует повторное оформление одним пользователем.
-            $lock = $this->db->prepare('SELECT id FROM carts WHERE user_id=:uid FOR UPDATE');
-            $lock->execute(['uid' => $userId]);
-            if (!$lock->fetchColumn()) {
-                throw new DomainException('Корзина пуста.');
-            }
+            $this->lockCart($userId);
             $items = (new Cart())->items($userId);
-            $productLock = $this->db->prepare('SELECT name, price, stock FROM products WHERE id=:id AND deleted_at IS NULL AND is_active=1 FOR UPDATE');
-            usort($items, static fn($a, $b) => $a['product_id'] <=> $b['product_id']);
-            foreach ($items as &$item) {
-                $productLock->execute(['id' => $item['product_id']]);
-                $fresh = $productLock->fetch();
-                if (!$fresh || (int)$fresh['stock'] < (int)$item['quantity']) {
-                    throw new DomainException('Недостаточно товара на складе.');
-                }
-                $item['price'] = $fresh['price'];
-                $item['name'] = $fresh['name'];
-            }
-            unset($item);
+            $items = $this->lockItems($items);
             $quote = (new \Wooden\OrderPricing())->calculate($items, $options);
-            $fingerprint = hash('sha256', json_encode($quote, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-            if (!is_string($options['quote_fingerprint'] ?? null) || !hash_equals($fingerprint, $options['quote_fingerprint'])) {
-                throw new DomainException('Состав или стоимость заказа изменились. Проверьте обновлённый чек и подтвердите заказ ещё раз.');
-            }
+            $this->checkQuote($quote, $options);
             $this->decreaseStockByItems($items);
 
-            $stmt = $this->db->prepare('INSERT INTO orders (user_id,status,customer_name,customer_phone,customer_email,delivery_address,comment,payment_method,delivery_method,total_amount,created_at,updated_at) VALUES (:user_id,:status,:customer_name,:customer_phone,:customer_email,:delivery_address,:comment,:payment_method,:delivery_method,:total_amount,NOW(),NOW())');
-            $stmt->execute([
-                'user_id' => $userId,
-                'status' => 'new',
-                'customer_name' => $payload['customer_name'],
-                'customer_phone' => $payload['customer_phone'],
-                'customer_email' => $payload['customer_email'],
-                'delivery_address' => $payload['delivery_address'],
-                'comment' => $payload['comment'],
-                'payment_method' => $payload['payment_method'],
-                'delivery_method' => $quote['options']['delivery_method'],
-                'total_amount' => number_format($quote['total'] / 100, 2, '.', ''),
-            ]);
-
-            $orderId = (int) $this->db->lastInsertId();
-
-            $itemStmt = $this->db->prepare('INSERT INTO order_items (order_id,product_id,product_name,price,quantity,total,created_at) VALUES (:order_id,:product_id,:product_name,:price,:quantity,:total,NOW())');
-            foreach ($items as $item) {
-                $lineTotal = ((float) $item['price']) * ((int) $item['quantity']);
-                $itemStmt->execute([
-                    'order_id' => $orderId,
-                    'product_id' => $item['product_id'],
-                    'product_name' => $item['name'],
-                    'price' => $item['price'],
-                    'quantity' => $item['quantity'],
-                    'total' => $lineTotal,
-                ]);
-            }
-
-            $charge = $this->db->prepare('INSERT INTO order_charges (order_id, code, label, amount) VALUES (:order_id,:code,:label,:amount)');
-            foreach ($quote['lines'] as $line) {
-                $charge->execute(['order_id' => $orderId, 'code' => $line['code'], 'label' => $line['label'], 'amount' => number_format($line['amount'] / 100, 2, '.', '')]);
-            }
+            $orderId = $this->saveOrder($userId, $payload, $quote);
+            $this->saveItems($orderId, $items);
+            $this->saveCharges($orderId, $quote['lines']);
             (new Cart())->clear($userId);
             $this->db->commit();
             return $orderId;
         } catch (Throwable $e) {
             $this->db->rollBack();
             throw $e;
+        }
+    }
+
+    private function lockCart(int $userId): void
+    {
+        // Блокировка корзины сериализует повторное оформление одним пользователем.
+        $lock = $this->db->prepare('SELECT id FROM carts WHERE user_id=:uid FOR UPDATE');
+        $lock->execute(['uid' => $userId]);
+        if (!$lock->fetchColumn()) {
+            throw new DomainException('Корзина пуста.');
+        }
+    }
+
+    private function lockItems(array $items): array
+    {
+        $productLock = $this->db->prepare('SELECT name, price, stock FROM products WHERE id=:id AND deleted_at IS NULL AND is_active=1 FOR UPDATE');
+        usort($items, static fn($a, $b) => $a['product_id'] <=> $b['product_id']);
+        foreach ($items as &$item) {
+            $productLock->execute(['id' => $item['product_id']]);
+            $fresh = $productLock->fetch();
+            if (!$fresh || (int)$fresh['stock'] < (int)$item['quantity']) {
+                throw new DomainException('Недостаточно товара на складе.');
+            }
+            $item['price'] = $fresh['price'];
+            $item['name'] = $fresh['name'];
+        }
+        unset($item);
+
+        return $items;
+    }
+
+    private function checkQuote(array $quote, array $options): void
+    {
+        $fingerprint = hash('sha256', json_encode($quote, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        if (!is_string($options['quote_fingerprint'] ?? null) || !hash_equals($fingerprint, $options['quote_fingerprint'])) {
+            throw new DomainException('Состав или стоимость заказа изменились. Проверьте обновлённый чек и подтвердите заказ ещё раз.');
+        }
+    }
+
+    private function saveOrder(int $userId, array $payload, array $quote): int
+    {
+        $stmt = $this->db->prepare('INSERT INTO orders (user_id,status,customer_name,customer_phone,customer_email,delivery_address,comment,payment_method,delivery_method,total_amount,created_at,updated_at) VALUES (:user_id,:status,:customer_name,:customer_phone,:customer_email,:delivery_address,:comment,:payment_method,:delivery_method,:total_amount,NOW(),NOW())');
+        $stmt->execute([
+            'user_id' => $userId,
+            'status' => 'new',
+            'customer_name' => $payload['customer_name'],
+            'customer_phone' => $payload['customer_phone'],
+            'customer_email' => $payload['customer_email'],
+            'delivery_address' => $payload['delivery_address'],
+            'comment' => $payload['comment'],
+            'payment_method' => $payload['payment_method'],
+            'delivery_method' => $quote['options']['delivery_method'],
+            'total_amount' => number_format($quote['total'] / 100, 2, '.', ''),
+        ]);
+
+        return (int) $this->db->lastInsertId();
+    }
+
+    private function saveItems(int $orderId, array $items): void
+    {
+        $itemStmt = $this->db->prepare('INSERT INTO order_items (order_id,product_id,product_name,price,quantity,total,created_at) VALUES (:order_id,:product_id,:product_name,:price,:quantity,:total,NOW())');
+        foreach ($items as $item) {
+            $lineTotal = ((float) $item['price']) * ((int) $item['quantity']);
+            $itemStmt->execute([
+                'order_id' => $orderId,
+                'product_id' => $item['product_id'],
+                'product_name' => $item['name'],
+                'price' => $item['price'],
+                'quantity' => $item['quantity'],
+                'total' => $lineTotal,
+            ]);
+        }
+    }
+
+    private function saveCharges(int $orderId, array $lines): void
+    {
+        $charge = $this->db->prepare('INSERT INTO order_charges (order_id, code, label, amount) VALUES (:order_id,:code,:label,:amount)');
+        foreach ($lines as $line) {
+            $charge->execute(['order_id' => $orderId, 'code' => $line['code'], 'label' => $line['label'], 'amount' => number_format($line['amount'] / 100, 2, '.', '')]);
         }
     }
 
