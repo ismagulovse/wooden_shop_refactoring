@@ -2,6 +2,10 @@
 
 class AuthController extends BaseController
 {
+    public function __construct(private ?User $users = null)
+    {
+    }
+
     public function showRegister(): void
     {
         if (is_logged_in()) {
@@ -42,14 +46,14 @@ class AuthController extends BaseController
             $errors[] = 'Пароли не совпадают.';
         }
 
-        $userModel = new User();
+        $userModel = $this->users ?? new User();
         if ($userModel->findByEmail($data['email'])) {
             $errors[] = 'Пользователь с таким email уже существует.';
         }
 
         if ($errors) {
             flash('auth', implode(' ', $errors), 'error');
-            redirect('/register');
+            $this->redirect('/register');
         }
 
         $userId = $userModel->create([
@@ -71,7 +75,12 @@ class AuthController extends BaseController
         ];
 
         flash('main', 'Регистрация успешна. Добро пожаловать в Wooden!');
-        redirect('/profile');
+        $this->redirect('/profile');
+    }
+
+    protected function redirect(string $path): void
+    {
+        redirect($path);
     }
 
     public function showLogin(): void
