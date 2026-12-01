@@ -32,11 +32,6 @@ function flash(string $key, ?string $message = null, string $type = 'success'): 
     return $payload;
 }
 
-function old(string $key, string $default = ''): string
-{
-    return e($_POST[$key] ?? $default);
-}
-
 function csrf_token(): string
 {
     if (empty($_SESSION['_csrf'])) {
