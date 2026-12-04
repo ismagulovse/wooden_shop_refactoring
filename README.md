@@ -16,7 +16,7 @@
 | № issue | Недостаток | Состояние исправления | Что изменилось |
 | --- | --- | --- | --- |
 | [1](https://github.com/ismagulovse/wooden_shop_refactoring/issues/1) | [Плохие комментарии](https://github.com/ismagulovse/wooden_shop_refactoring/issues/1) | Исправлено в `main` | Исправлены пять комментариев в расчётах услуг. |
-| [5](https://github.com/ismagulovse/wooden_shop_refactoring/issues/5) | [Повторяющийся код](https://github.com/ismagulovse/wooden_shop_refactoring/issues/5) | Изменения в отдельной ветке | Ветка `refacrtor/duplication` ещё не слита в `main`. |
+| [5](https://github.com/ismagulovse/wooden_shop_refactoring/issues/5) | [Повторяющийся код](https://github.com/ismagulovse/wooden_shop_refactoring/issues/5) | Частично исправлено в `main` | Объединены запись пользователя в сессию, SQL-фрагменты товаров и правило отмены заказа. Вынесены даты, заказчик и поставщик чеков; блоки услуг и итогов пока раздельны. |
 | [6](https://github.com/ismagulovse/wooden_shop_refactoring/issues/6) | [Магические константы](https://github.com/ismagulovse/wooden_shop_refactoring/issues/6) | Исправлено в `main` | Числа в расчётах доставки, скидки, гарантии и вывоза заменены именованными константами. |
 | [7](https://github.com/ismagulovse/wooden_shop_refactoring/issues/7) | [Группы данных](https://github.com/ismagulovse/wooden_shop_refactoring/issues/7) | Исправление не внесено в `main` | — |
 | [8](https://github.com/ismagulovse/wooden_shop_refactoring/issues/8) | [Одержимость элементарными типами](https://github.com/ismagulovse/wooden_shop_refactoring/issues/8) | Исправление не внесено в `main` | — |

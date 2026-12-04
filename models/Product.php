@@ -4,7 +4,9 @@ class Product extends BaseModel
 {
     public function featured(int $limit = 6): array
     {
-        $stmt = $this->db->prepare('SELECT p.*, c.name AS category_name, (SELECT image_path FROM product_images WHERE product_id=p.id AND deleted_at IS NULL ORDER BY sort_order, id LIMIT 1) as image FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.deleted_at IS NULL AND p.is_active = 1 AND p.is_featured = 1 ORDER BY p.created_at DESC LIMIT :lim');
+        $imageSql = $this->imageSql();
+        $activeSql = $this->activeSql();
+        $stmt = $this->db->prepare("SELECT p.*, c.name AS category_name, {$imageSql} FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE {$activeSql} AND p.is_featured = 1 ORDER BY p.created_at DESC LIMIT :lim");
         $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll();
@@ -22,7 +24,7 @@ class Product extends BaseModel
 
     private function filters(array $filters): array
     {
-        $where = ['p.deleted_at IS NULL', 'p.is_active = 1'];
+        $where = [$this->activeSql()];
         $params = [];
 
         if (!empty($filters['q'])) {
@@ -84,7 +86,8 @@ class Product extends BaseModel
     private function fetch(string $whereSql, array $params, string $sortSql, int $page, int $perPage): array
     {
         $offset = max(0, ($page - 1) * $perPage);
-        $sql = "SELECT p.*, c.name AS category_name, (SELECT image_path FROM product_images WHERE product_id=p.id AND deleted_at IS NULL ORDER BY sort_order, id LIMIT 1) AS image FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE {$whereSql} ORDER BY {$sortSql} LIMIT :lim OFFSET :off";
+        $imageSql = $this->imageSql();
+        $sql = "SELECT p.*, c.name AS category_name, {$imageSql} FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE {$whereSql} ORDER BY {$sortSql} LIMIT :lim OFFSET :off";
         $stmt = $this->db->prepare($sql);
 
         foreach ($params as $k => $v) {
@@ -100,7 +103,8 @@ class Product extends BaseModel
 
     public function findBySlug(string $slug): ?array
     {
-        $stmt = $this->db->prepare('SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.slug=:slug AND p.deleted_at IS NULL AND p.is_active=1 LIMIT 1');
+        $activeSql = $this->activeSql();
+        $stmt = $this->db->prepare("SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.slug=:slug AND {$activeSql} LIMIT 1");
         $stmt->execute(['slug' => $slug]);
         $product = $stmt->fetch();
         if (!$product) {
@@ -120,12 +124,24 @@ class Product extends BaseModel
 
     public function similar(int $categoryId, int $productId, int $limit = 4): array
     {
-        $stmt = $this->db->prepare('SELECT p.*, (SELECT image_path FROM product_images WHERE product_id=p.id AND deleted_at IS NULL ORDER BY sort_order LIMIT 1) as image FROM products p WHERE p.deleted_at IS NULL AND p.is_active=1 AND p.category_id=:category_id AND p.id != :id ORDER BY p.created_at DESC LIMIT :lim');
+        $imageSql = $this->imageSql();
+        $activeSql = $this->activeSql();
+        $stmt = $this->db->prepare("SELECT p.*, {$imageSql} FROM products p WHERE {$activeSql} AND p.category_id=:category_id AND p.id != :id ORDER BY p.created_at DESC LIMIT :lim");
         $stmt->bindValue(':category_id', $categoryId, PDO::PARAM_INT);
         $stmt->bindValue(':id', $productId, PDO::PARAM_INT);
         $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll();
+    }
+
+    private function activeSql(): string
+    {
+        return 'p.deleted_at IS NULL AND p.is_active = 1';
+    }
+
+    private function imageSql(): string
+    {
+        return '(SELECT image_path FROM product_images WHERE product_id=p.id AND deleted_at IS NULL ORDER BY sort_order, id LIMIT 1) AS image';
     }
 
     public function all(bool $withDeleted = true): array

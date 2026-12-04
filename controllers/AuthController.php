@@ -138,14 +138,7 @@ class AuthController extends BaseController
             redirect('/login');
         }
 
-        $_SESSION['user'] = [
-            'id' => $user['id'],
-            'first_name' => $user['first_name'],
-            'last_name' => $user['last_name'],
-            'email' => $user['email'],
-            'role' => $user['role'],
-            'status' => $user['status'],
-        ];
+        $this->signIn($user);
 
         flash('main', 'Вы успешно вошли.');
         redirect('/profile');
