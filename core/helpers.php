@@ -116,20 +116,16 @@ function slugify(string $text): string
 
 function translate_order_status(string $status): string
 {
-    if ($status === 'new') {
-        return 'Ожидает';
-    } elseif ($status === 'processing') {
-        return 'В обработке';
-    } elseif ($status === 'confirmed') {
-        return 'Подтвержден';
-    } elseif ($status === 'shipped') {
-        return 'Передан в доставку';
-    } elseif ($status === 'delivered') {
-        return 'Выполнен';
-    } elseif ($status === 'cancelled') {
-        return 'Отменен';
-    }
-    return $status;
+    static $labels = [
+        'new' => 'Ожидает',
+        'processing' => 'В обработке',
+        'confirmed' => 'Подтвержден',
+        'shipped' => 'Передан в доставку',
+        'delivered' => 'Выполнен',
+        'cancelled' => 'Отменен',
+    ];
+
+    return $labels[$status] ?? $status;
 }
 
 function translate_payment_method(string $value): string
