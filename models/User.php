@@ -72,12 +72,6 @@ class User extends BaseModel
         $stmt->execute(['id' => $id]);
     }
 
-    public function updateStatus(int $id, string $status): void
-    {
-        $stmt = $this->db->prepare('UPDATE users SET status = :status, updated_at = NOW() WHERE id = :id');
-        $stmt->execute(['id' => $id, 'status' => $status]);
-    }
-
     public function updateRoleAndStatus(int $id, string $role, string $status): void
     {
         $stmt = $this->db->prepare('

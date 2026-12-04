@@ -2,6 +2,10 @@
 
 class AuthController extends BaseController
 {
+    public function __construct(private ?User $users = null)
+    {
+    }
+
     public function showRegister(): void
     {
         if (is_logged_in()) {
@@ -15,7 +19,29 @@ class AuthController extends BaseController
     {
         verify_csrf();
 
-        $data = [
+        $data = $this->formData();
+        $errors = $this->validate($data);
+
+        $userModel = $this->users ?? new User();
+        if ($userModel->findByEmail($data['email'])) {
+            $errors[] = 'Пользователь с таким email уже существует.';
+        }
+
+        if ($errors) {
+            flash('auth', implode(' ', $errors), 'error');
+            $this->redirect('/register');
+        }
+
+        $user = $this->createUser($userModel, $data);
+        $this->signIn($user);
+
+        flash('main', 'Регистрация успешна. Добро пожаловать в Wooden!');
+        $this->redirect('/profile');
+    }
+
+    private function formData(): array
+    {
+        return [
             'first_name' => trim($_POST['first_name'] ?? ''),
             'last_name' => trim($_POST['last_name'] ?? ''),
             'email' => trim($_POST['email'] ?? ''),
@@ -23,7 +49,10 @@ class AuthController extends BaseController
             'password' => $_POST['password'] ?? '',
             'password_confirm' => $_POST['password_confirm'] ?? '',
         ];
+    }
 
+    private function validate(array $data): array
+    {
         $errors = [];
 
         if ($data['first_name'] === '' || $data['last_name'] === '') {
@@ -42,16 +71,11 @@ class AuthController extends BaseController
             $errors[] = 'Пароли не совпадают.';
         }
 
-        $userModel = new User();
-        if ($userModel->findByEmail($data['email'])) {
-            $errors[] = 'Пользователь с таким email уже существует.';
-        }
+        return $errors;
+    }
 
-        if ($errors) {
-            flash('auth', implode(' ', $errors), 'error');
-            redirect('/register');
-        }
-
+    private function createUser(User $userModel, array $data): ?array
+    {
         $userId = $userModel->create([
             'first_name' => $data['first_name'],
             'last_name' => $data['last_name'],
@@ -60,11 +84,24 @@ class AuthController extends BaseController
             'password_hash' => password_hash($data['password'], PASSWORD_DEFAULT),
         ]);
 
-        $user = $userModel->findById($userId);
-        $this->setUserSession($user);
+        return $userModel->findById($userId);
+    }
 
-        flash('main', 'Регистрация успешна. Добро пожаловать в Wooden!');
-        redirect('/profile');
+    private function signIn(?array $user): void
+    {
+        $_SESSION['user'] = [
+            'id' => $user['id'],
+            'first_name' => $user['first_name'],
+            'last_name' => $user['last_name'],
+            'email' => $user['email'],
+            'role' => $user['role'],
+            'status' => $user['status'],
+        ];
+    }
+
+    protected function redirect(string $path): void
+    {
+        redirect($path);
     }
 
     public function showLogin(): void
@@ -101,7 +138,7 @@ class AuthController extends BaseController
             redirect('/login');
         }
 
-        $this->setUserSession($user);
+        $this->signIn($user);
 
         flash('main', 'Вы успешно вошли.');
         redirect('/profile');
@@ -113,18 +150,6 @@ class AuthController extends BaseController
         unset($_SESSION['user']);
         flash('main', 'Вы вышли из аккаунта.');
         redirect('/');
-    }
-
-    private function setUserSession(array $user): void
-    {
-        $_SESSION['user'] = [
-            'id' => $user['id'],
-            'first_name' => $user['first_name'],
-            'last_name' => $user['last_name'],
-            'email' => $user['email'],
-            'role' => $user['role'],
-            'status' => $user['status'],
-        ];
     }
 }
 

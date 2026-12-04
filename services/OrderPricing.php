@@ -40,7 +40,28 @@ final class OrderPricing
 
     public function calculate(array $items, array $input): array
     {
-        $o = $this->options($input);
+        $options = $this->options($input);
+        [$subtotal, $units] = $this->cartTotals($items);
+
+        $lines = array_values(array_filter([
+            $this->delivery($options),
+            $this->packaging($options, $units),
+            $this->assembly($options, $units),
+            $this->discount($subtotal, $units),
+            $this->warranty($options, $subtotal, $units),
+            $this->recycling($options),
+        ]));
+
+        return [
+            'options' => $options,
+            'lines' => $lines,
+            'subtotal' => $subtotal,
+            'total' => $subtotal + array_sum(array_column($lines, 'amount')),
+        ];
+    }
+
+    private function cartTotals(array $items): array
+    {
         $subtotal = 0;
         $units = 0;
         foreach ($items as $item) {
@@ -54,47 +75,82 @@ final class OrderPricing
         if ($units === 0) {
             throw new \DomainException('Корзина пуста.');
         }
-        $lines = [];
-        $add = static function (string $code, string $label, int $amount) use (&$lines): void {
-            $lines[] = ['code' => $code, 'label' => $label, 'amount' => $amount];
-        };
+
+        return [$subtotal, $units];
+    }
+
+    private function delivery(array $o): array
+    {
         if ($o['delivery_method'] === 'courier') {
-            $add('delivery', 'Курьер: ' . $o['distance'] . ' км', (new CourierDelivery())->quote($o['distance']));
+            return $this->line('delivery', 'Курьер: ' . $o['distance'] . ' км', (new CourierDelivery())->quote($o['distance']));
         } elseif ($o['delivery_method'] === 'freight') {
             $quote = (new FreightDelivery())->estimate(['weight_kg' => $o['weight']]);
-            $add('delivery', 'Грузовая доставка: ' . $o['weight'] . ' кг', $quote['rubles'] * 100);
-        } else {
-            $add('delivery', 'Самовывоз', 0);
+            return $this->line('delivery', 'Грузовая доставка: ' . $o['weight'] . ' кг', $quote['rubles'] * 100);
         }
+
+        return $this->line('delivery', 'Самовывоз', 0);
+    }
+
+    private function packaging(array $o, int $units): ?array
+    {
         if ($o['packaging'] === 'protective') {
-            $add('packaging', 'Защитная упаковка: ' . $units . ' шт.', (new ProtectivePackaging())->price($units));
+            return $this->line('packaging', 'Защитная упаковка: ' . $units . ' шт.', (new ProtectivePackaging())->price($units));
         } elseif ($o['packaging'] === 'crate') {
-            $quote = (new CratePackaging())->calculateCrates(['units' => $units]);
-            $add('packaging', 'Деревянные короба: ' . $units . ' предметов', $quote['amount_kopecks']);
+            $quote = (new CratePackaging())->calculateCost(['units' => $units]);
+            return $this->line('packaging', 'Деревянные короба: ' . $units . ' предметов', $quote['amount_kopecks']);
         }
+
+        return null;
+    }
+
+    private function assembly(array $o, int $units): ?array
+    {
         if ($o['assembly'] === 'workshop') {
-            $add('assembly', 'Сборка в мастерской: ' . $units . ' шт.', (new WorkshopAssembly())->calculate($units));
+            return $this->line('assembly', 'Сборка в мастерской: ' . $units . ' шт.', (new WorkshopAssembly())->calculate($units));
         } elseif ($o['assembly'] === 'onsite') {
             $quote = (new OnSiteAssembly())->visitPrice($units, $o['distance']);
-            $add('assembly', 'Выездная сборка: ' . $units . ' шт., ' . $o['distance'] . ' км', $quote['rubles'] * 100);
+            return $this->line('assembly', 'Выездная сборка: ' . $units . ' шт., ' . $o['distance'] . ' км', $quote['rubles'] * 100);
         }
+
+        return null;
+    }
+
+    private function discount(int $subtotal, int $units): array
+    {
         // Скидки не суммируются: покупателю автоматически применяется большая.
-        $loyalty = (new LoyaltyDiscount())->discount($subtotal);
+        $orderAmountDiscount = (new OrderAmountDiscount())->discount($subtotal);
         $bundle = (new BundleDiscount())->apply(['units' => $units, 'subtotal_kopecks' => $subtotal]);
         $saving = $subtotal - $bundle['payable_kopecks'];
-        $add('discount', $saving > $loyalty ? 'Скидка за комплект' : 'Скидка на сумму покупки', -max($loyalty, $saving));
+
+        return $this->line('discount', $saving > $orderAmountDiscount ? 'Скидка за комплект' : 'Скидка на сумму покупки', -max($orderAmountDiscount, $saving));
+    }
+
+    private function warranty(array $o, int $subtotal, int $units): ?array
+    {
         if ($o['warranty'] === 'extended') {
-            $add('warranty', 'Гарантия от стоимости: ' . $o['months'] . ' мес.', (new ExtendedWarranty())->premium($subtotal, $o['months']));
+            return $this->line('warranty', 'Гарантия от стоимости: ' . $o['months'] . ' мес.', (new ExtendedWarranty())->premium($subtotal, $o['months']));
         } elseif ($o['warranty'] === 'fixed') {
             $quote = (new FixedWarranty())->planCost(['units' => $units, 'months' => $o['months']]);
-            $add('warranty', 'Фиксированная гарантия: ' . $o['months'] . ' мес.', $quote['rubles'] * 100);
+            return $this->line('warranty', 'Фиксированная гарантия: ' . $o['months'] . ' мес.', $quote['rubles'] * 100);
         }
+
+        return null;
+    }
+
+    private function recycling(array $o): ?array
+    {
         if ($o['recycling'] === 'weight') {
-            $add('recycling', 'Вывоз старой мебели: ' . $o['old_weight'] . ' кг', (new WeightRecycling())->fee($o['old_weight']));
+            return $this->line('recycling', 'Вывоз старой мебели: ' . $o['old_weight'] . ' кг', (new WeightRecycling())->fee($o['old_weight']));
         } elseif ($o['recycling'] === 'items') {
             $quote = (new ItemRecycling())->removalCost($o['old_units']);
-            $add('recycling', 'Вывоз старой мебели: ' . $o['old_units'] . ' шт.', $quote['amount_kopecks']);
+            return $this->line('recycling', 'Вывоз старой мебели: ' . $o['old_units'] . ' шт.', $quote['amount_kopecks']);
         }
-        return ['options' => $o, 'lines' => $lines, 'subtotal' => $subtotal, 'total' => $subtotal + array_sum(array_column($lines, 'amount'))];
+
+        return null;
+    }
+
+    private function line(string $code, string $label, int $amount): array
+    {
+        return ['code' => $code, 'label' => $label, 'amount' => $amount];
     }
 }
