@@ -174,16 +174,19 @@ class Order extends BaseModel
                 return true;
             }
 
+            $isCancellation = $currentStatus !== 'cancelled' && $status === 'cancelled';
+            $isReactivation = $currentStatus === 'cancelled' && $status !== 'cancelled';
+
             $items = $this->orderItemsForStock((int) $id);
 
-            if ($currentStatus === 'cancelled' && $status !== 'cancelled') {
+            if ($isReactivation) {
                 $this->decreaseStockByItems($items);
             }
 
             $stmt = $this->db->prepare('UPDATE orders SET status=:status,updated_at=NOW() WHERE id=:id');
             $stmt->execute(['id' => $id, 'status' => $status]);
 
-            if ($currentStatus !== 'cancelled' && $status === 'cancelled') {
+            if ($isCancellation) {
                 $this->increaseStockByItems($items);
             }
 
