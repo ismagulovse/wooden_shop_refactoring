@@ -8,7 +8,7 @@ class ProfileController extends BaseController
 
         $userModel = new User();
         $user = $userModel->findById((int) user_id());
-        $orders = (new Order())->listByUser((int) user_id());
+        $orders = (new OrderReader())->listByUser((int) user_id());
         $favoriteCount = (new Favorite())->count((int) user_id());
 
         $this->render('profile/index', [

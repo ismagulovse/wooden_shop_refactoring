@@ -1,6 +1,8 @@
 <?php
 
 require_once __DIR__ . '/../services/OrderPricing.php';
+require_once __DIR__ . '/../services/CheckoutForm.php';
+require_once __DIR__ . '/../services/Receipt.php';
 
 class CheckoutController extends BaseController
 {
@@ -29,10 +31,7 @@ class CheckoutController extends BaseController
             flash('main', $e->getMessage(), 'error');
             $quote = (new \Wooden\OrderPricing())->calculate($items, []);
         }
-        $now = new DateTimeImmutable('now');
-        $delivery = $now->modify('+7 days');
-        $orderDateText = $now->format('d') . '.' . $now->format('m') . '.' . $now->format('Y') . ' ' . $now->format('H') . ':' . $now->format('i');
-        $deliveryDateText = $delivery->format('d') . '.' . $delivery->format('m') . '.' . $delivery->format('Y') . ' ' . $delivery->format('H') . ':' . $delivery->format('i');
+        $receipt = (new Receipt())->preview($form, $user);
 
         $this->render('checkout/index', [
             'title' => 'Оформление заказа',
@@ -41,19 +40,7 @@ class CheckoutController extends BaseController
             'quote' => $quote,
             'form' => $form,
             'user' => $user,
-            'orderDateText' => $orderDateText,
-            'deliveryDateText' => $deliveryDateText,
-            'customer' => [
-                'name' => $form['customer_name'] ?? ($user['first_name'] . ' ' . $user['last_name']),
-                'phone' => $form['customer_phone'] ?? $user['phone'],
-                'email' => $form['customer_email'] ?? $user['email'],
-            ],
-            'supplier' => [
-                'name' => 'Wooden Shop',
-                'contact' => '+7 (900) 000-00-00',
-                'email' => 'hello@wooden.local',
-                'address' => 'г. Ханты-Мансийск, ул. Чехова, 16',
-            ],
+            ...$receipt,
             'breadcrumbs' => [
                 ['title' => 'Главная', 'url' => '/'],
                 ['title' => 'Корзина', 'url' => '/cart'],
@@ -69,19 +56,12 @@ class CheckoutController extends BaseController
 
         $_SESSION['checkout_form'] = array_filter($_POST, static fn($v) => is_string($v));
         unset($_SESSION['checkout_form']['_csrf']);
-        $posted = $_SESSION['checkout_form'];
-        $payload = [
-            'customer_name' => trim($posted['customer_name'] ?? ''),
-            'customer_phone' => trim($posted['customer_phone'] ?? ''),
-            'customer_email' => trim($posted['customer_email'] ?? ''),
-            'delivery_address' => trim($posted['delivery_address'] ?? ''),
-            'comment' => trim($posted['comment'] ?? ''),
-            'payment_method' => trim($posted['payment_method'] ?? ''),
-            'delivery_method' => trim($posted['delivery_method'] ?? ''),
-        ];
+        $form = new CheckoutForm();
+        $payload = $form->data($_SESSION['checkout_form']);
+        $errors = $form->errors($payload);
 
-        if ($payload['customer_name'] === '' || $payload['customer_phone'] === '' || $payload['delivery_address'] === '' || !filter_var($payload['customer_email'], FILTER_VALIDATE_EMAIL) || !in_array($payload['payment_method'], ['card', 'cash'], true)) {
-            flash('main', 'Проверьте корректность данных для заказа.', 'error');
+        if ($errors) {
+            flash('main', implode(' ', $errors), 'error');
             redirect('/checkout');
         }
 
@@ -113,34 +93,19 @@ class CheckoutController extends BaseController
     {
         require_auth();
 
-        $order = (new Order())->find($id);
+        $order = (new OrderReader())->find($id);
         if (!$order || (int) $order['user_id'] !== (int) user_id()) {
             http_response_code(404);
             (new ErrorController())->notFound();
             return;
         }
 
-        $orderDate = new DateTimeImmutable($order['created_at']);
-        $deliveryDate = $orderDate->modify('+7 days');
-        $orderDateText = $orderDate->format('d') . '.' . $orderDate->format('m') . '.' . $orderDate->format('Y') . ' ' . $orderDate->format('H') . ':' . $orderDate->format('i');
-        $deliveryDateText = $deliveryDate->format('d') . '.' . $deliveryDate->format('m') . '.' . $deliveryDate->format('Y') . ' ' . $deliveryDate->format('H') . ':' . $deliveryDate->format('i');
+        $receipt = (new Receipt())->order($order);
 
         $this->render('checkout/success', [
             'title' => 'Чек заказа #' . $id,
             'order' => $order,
-            'orderDateText' => $orderDateText,
-            'deliveryDateText' => $deliveryDateText,
-            'customer' => [
-                'name' => $order['customer_name'],
-                'phone' => $order['customer_phone'],
-                'email' => $order['customer_email'],
-            ],
-            'supplier' => [
-                'name' => 'Wooden Shop',
-                'contact' => '+7 (900) 000-00-00',
-                'email' => 'hello@wooden.local',
-                'address' => 'г. Ханты-Мансийск, ул. Чехова, 16',
-            ],
+            ...$receipt,
         ]);
     }
 }

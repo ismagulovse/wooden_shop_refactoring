@@ -4,13 +4,13 @@ class AdminOrderController extends AdminBaseController
 {
     public function index(): void
     {
-        $orders = (new Order())->all(true);
+        $orders = (new OrderReader())->all(true);
         $this->renderAdmin('admin/orders/index', ['title' => 'Заказы', 'orders' => $orders]);
     }
 
     public function show(int $id): void
     {
-        $order = (new Order())->find($id);
+        $order = (new OrderReader())->find($id);
         if (!$order) {
             http_response_code(404);
             (new ErrorController())->notFound();
