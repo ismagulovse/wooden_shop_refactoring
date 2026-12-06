@@ -93,7 +93,7 @@ class CheckoutController extends BaseController
     {
         require_auth();
 
-        $order = (new Order())->find($id);
+        $order = (new OrderReader())->find($id);
         if (!$order || (int) $order['user_id'] !== (int) user_id()) {
             http_response_code(404);
             (new ErrorController())->notFound();
