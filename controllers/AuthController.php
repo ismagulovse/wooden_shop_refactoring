@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../services/RegistrationForm.php';
 
 class AuthController extends BaseController
 {
@@ -19,8 +20,9 @@ class AuthController extends BaseController
     {
         verify_csrf();
 
-        $data = $this->formData();
-        $errors = $this->validate($data);
+        $form = new RegistrationForm();
+        $data = $form->data($_POST);
+        $errors = $form->errors($data);
 
         $userModel = $this->users ?? new User();
         if ($userModel->findByEmail($data['email'])) {
@@ -37,41 +39,6 @@ class AuthController extends BaseController
 
         flash('main', 'Регистрация успешна. Добро пожаловать в Wooden!');
         $this->redirect('/profile');
-    }
-
-    private function formData(): array
-    {
-        return [
-            'first_name' => trim($_POST['first_name'] ?? ''),
-            'last_name' => trim($_POST['last_name'] ?? ''),
-            'email' => trim($_POST['email'] ?? ''),
-            'phone' => trim($_POST['phone'] ?? ''),
-            'password' => $_POST['password'] ?? '',
-            'password_confirm' => $_POST['password_confirm'] ?? '',
-        ];
-    }
-
-    private function validate(array $data): array
-    {
-        $errors = [];
-
-        if ($data['first_name'] === '' || $data['last_name'] === '') {
-            $errors[] = 'Укажите имя и фамилию.';
-        }
-        if (!filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
-            $errors[] = 'Некорректный email.';
-        }
-        if (!preg_match('/^[0-9\+\-\(\)\s]{8,20}$/', $data['phone'])) {
-            $errors[] = 'Некорректный телефон.';
-        }
-        if (mb_strlen($data['password']) < 8) {
-            $errors[] = 'Пароль должен быть не короче 8 символов.';
-        }
-        if ($data['password'] !== $data['password_confirm']) {
-            $errors[] = 'Пароли не совпадают.';
-        }
-
-        return $errors;
     }
 
     private function createUser(User $userModel, array $data): ?array
