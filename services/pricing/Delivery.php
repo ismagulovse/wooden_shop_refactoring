@@ -1,14 +1,16 @@
 <?php
 namespace Wooden;
 
-final class CourierDelivery
+require_once __DIR__ . '/DeliveryCalculator.php';
+
+final class CourierDelivery implements DeliveryCalculator
 {
     // Стоимость указана в копейках.
     private const BASE_FEE = 60000;
     private const KM_RATE = 2500;
     private const INCLUDED_KM = 10;
 
-    public function quote(int $distanceKm): int
+    public function calculate(int $distanceKm, int $weightKg): int
     {
         return self::BASE_FEE + $this->distanceCharge($distanceKm);
     }
@@ -20,14 +22,14 @@ final class CourierDelivery
     }
 }
 
-final class FreightDelivery
+final class FreightDelivery implements DeliveryCalculator
 {
     private const BASE_FEE_RUBLES = 900;
     private const KG_PER_STEP = 10;
     private const STEP_RATE_RUBLES = 120;
 
-    public function estimate(array $shipment): array
+    public function calculate(int $distanceKm, int $weightKg): int
     {
-        return ['rubles' => self::BASE_FEE_RUBLES + (int) ceil($shipment['weight_kg'] / self::KG_PER_STEP) * self::STEP_RATE_RUBLES];
+        return (self::BASE_FEE_RUBLES + (int) ceil($weightKg / self::KG_PER_STEP) * self::STEP_RATE_RUBLES) * 100;
     }
 }

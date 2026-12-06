@@ -82,13 +82,16 @@ final class OrderPricing
     private function delivery(array $o): array
     {
         if ($o['delivery_method'] === 'courier') {
-            return $this->line('delivery', 'Курьер: ' . $o['distance'] . ' км', (new CourierDelivery())->quote($o['distance']));
+            $calculator = new CourierDelivery();
+            $label = 'Курьер: ' . $o['distance'] . ' км';
         } elseif ($o['delivery_method'] === 'freight') {
-            $quote = (new FreightDelivery())->estimate(['weight_kg' => $o['weight']]);
-            return $this->line('delivery', 'Грузовая доставка: ' . $o['weight'] . ' кг', $quote['rubles'] * 100);
+            $calculator = new FreightDelivery();
+            $label = 'Грузовая доставка: ' . $o['weight'] . ' кг';
+        } else {
+            return $this->line('delivery', 'Самовывоз', 0);
         }
 
-        return $this->line('delivery', 'Самовывоз', 0);
+        return $this->line('delivery', $label, $calculator->calculate($o['distance'], $o['weight']));
     }
 
     private function packaging(array $o, int $units): ?array
