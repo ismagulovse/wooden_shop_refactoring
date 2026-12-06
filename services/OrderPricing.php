@@ -151,13 +151,16 @@ final class OrderPricing
     private function recycling(array $o): ?array
     {
         if ($o['recycling'] === 'weight') {
-            return $this->line('recycling', 'Вывоз старой мебели: ' . $o['old_weight'] . ' кг', (new WeightRecycling())->fee($o['old_weight']));
+            $calculator = new WeightRecycling();
+            $label = 'Вывоз старой мебели: ' . $o['old_weight'] . ' кг';
         } elseif ($o['recycling'] === 'items') {
-            $quote = (new ItemRecycling())->removalCost($o['old_units']);
-            return $this->line('recycling', 'Вывоз старой мебели: ' . $o['old_units'] . ' шт.', $quote['amount_kopecks']);
+            $calculator = new ItemRecycling();
+            $label = 'Вывоз старой мебели: ' . $o['old_units'] . ' шт.';
+        } else {
+            return null;
         }
 
-        return null;
+        return $this->line('recycling', $label, $calculator->calculate($o['old_weight'], $o['old_units']));
     }
 
     private function line(string $code, string $label, int $amount): array
