@@ -136,13 +136,16 @@ final class OrderPricing
     private function warranty(array $o, int $subtotal, int $units): ?array
     {
         if ($o['warranty'] === 'extended') {
-            return $this->line('warranty', 'Гарантия от стоимости: ' . $o['months'] . ' мес.', (new ExtendedWarranty())->premium($subtotal, $o['months']));
+            $calculator = new ExtendedWarranty();
+            $label = 'Гарантия от стоимости: ' . $o['months'] . ' мес.';
         } elseif ($o['warranty'] === 'fixed') {
-            $quote = (new FixedWarranty())->planCost(['units' => $units, 'months' => $o['months']]);
-            return $this->line('warranty', 'Фиксированная гарантия: ' . $o['months'] . ' мес.', $quote['rubles'] * 100);
+            $calculator = new FixedWarranty();
+            $label = 'Фиксированная гарантия: ' . $o['months'] . ' мес.';
+        } else {
+            return null;
         }
 
-        return null;
+        return $this->line('warranty', $label, $calculator->calculate($subtotal, $units, $o['months']));
     }
 
     private function recycling(array $o): ?array
