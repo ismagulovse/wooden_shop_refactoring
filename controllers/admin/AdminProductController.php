@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../../services/ImageUpload.php';
+
 class AdminProductController extends AdminBaseController
 {
     public function index(): void
@@ -101,26 +103,11 @@ class AdminProductController extends AdminBaseController
             return;
         }
 
-        if (!is_dir(UPLOAD_DIR)) {
-            mkdir(UPLOAD_DIR, 0775, true);
-        }
-
+        $images = (new ImageUpload())->upload($_FILES['images']);
         $product = new Product();
-        $files = $_FILES['images'];
 
-        for ($i = 0; $i < count($files['name']); $i++) {
-            if ($files['error'][$i] !== UPLOAD_ERR_OK) {
-                continue;
-            }
-
-            $tmp = $files['tmp_name'][$i];
-            $name = preg_replace('/[^a-zA-Z0-9._-]/', '_', basename($files['name'][$i]));
-            $filename = uniqid('p_', true) . '_' . $name;
-            $target = UPLOAD_DIR . '/' . $filename;
-
-            if (move_uploaded_file($tmp, $target)) {
-                $product->addImage($productId, UPLOAD_URL . '/' . $filename, $i + 1);
-            }
+        foreach ($images as $sortOrder => $path) {
+            $product->addImage($productId, $path, $sortOrder);
         }
     }
 }
