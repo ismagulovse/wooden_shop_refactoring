@@ -127,11 +127,10 @@ final class OrderPricing
     private function discount(int $subtotal, int $units): array
     {
         // Скидки не суммируются: покупателю автоматически применяется большая.
-        $orderAmountDiscount = (new OrderAmountDiscount())->discount($subtotal);
-        $bundle = (new BundleDiscount())->apply(['units' => $units, 'subtotal_kopecks' => $subtotal]);
-        $saving = $subtotal - $bundle['payable_kopecks'];
+        $orderAmountDiscount = (new OrderAmountDiscount())->calculate($subtotal, $units);
+        $bundleDiscount = (new BundleDiscount())->calculate($subtotal, $units);
 
-        return $this->line('discount', $saving > $orderAmountDiscount ? 'Скидка за комплект' : 'Скидка на сумму покупки', -max($orderAmountDiscount, $saving));
+        return $this->line('discount', $bundleDiscount > $orderAmountDiscount ? 'Скидка за комплект' : 'Скидка на сумму покупки', -max($orderAmountDiscount, $bundleDiscount));
     }
 
     private function warranty(array $o, int $subtotal, int $units): ?array
