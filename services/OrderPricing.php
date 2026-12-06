@@ -97,13 +97,16 @@ final class OrderPricing
     private function packaging(array $o, int $units): ?array
     {
         if ($o['packaging'] === 'protective') {
-            return $this->line('packaging', 'Защитная упаковка: ' . $units . ' шт.', (new ProtectivePackaging())->price($units));
+            $calculator = new ProtectivePackaging();
+            $label = 'Защитная упаковка: ' . $units . ' шт.';
         } elseif ($o['packaging'] === 'crate') {
-            $quote = (new CratePackaging())->calculateCost(['units' => $units]);
-            return $this->line('packaging', 'Деревянные короба: ' . $units . ' предметов', $quote['amount_kopecks']);
+            $calculator = new CratePackaging();
+            $label = 'Деревянные короба: ' . $units . ' предметов';
+        } else {
+            return null;
         }
 
-        return null;
+        return $this->line('packaging', $label, $calculator->calculate($units));
     }
 
     private function assembly(array $o, int $units): ?array
