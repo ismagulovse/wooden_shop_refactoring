@@ -82,71 +82,85 @@ final class OrderPricing
     private function delivery(array $o): array
     {
         if ($o['delivery_method'] === 'courier') {
-            return $this->line('delivery', 'Курьер: ' . $o['distance'] . ' км', (new CourierDelivery())->quote($o['distance']));
+            $calculator = new CourierDelivery();
+            $label = 'Курьер: ' . $o['distance'] . ' км';
         } elseif ($o['delivery_method'] === 'freight') {
-            $quote = (new FreightDelivery())->estimate(['weight_kg' => $o['weight']]);
-            return $this->line('delivery', 'Грузовая доставка: ' . $o['weight'] . ' кг', $quote['rubles'] * 100);
+            $calculator = new FreightDelivery();
+            $label = 'Грузовая доставка: ' . $o['weight'] . ' кг';
+        } else {
+            return $this->line('delivery', 'Самовывоз', 0);
         }
 
-        return $this->line('delivery', 'Самовывоз', 0);
+        return $this->line('delivery', $label, $calculator->calculate($o['distance'], $o['weight']));
     }
 
     private function packaging(array $o, int $units): ?array
     {
         if ($o['packaging'] === 'protective') {
-            return $this->line('packaging', 'Защитная упаковка: ' . $units . ' шт.', (new ProtectivePackaging())->price($units));
+            $calculator = new ProtectivePackaging();
+            $label = 'Защитная упаковка: ' . $units . ' шт.';
         } elseif ($o['packaging'] === 'crate') {
-            $quote = (new CratePackaging())->calculateCost(['units' => $units]);
-            return $this->line('packaging', 'Деревянные короба: ' . $units . ' предметов', $quote['amount_kopecks']);
+            $calculator = new CratePackaging();
+            $label = 'Деревянные короба: ' . $units . ' предметов';
+        } else {
+            return null;
         }
 
-        return null;
+        return $this->line('packaging', $label, $calculator->calculate($units));
     }
 
     private function assembly(array $o, int $units): ?array
     {
         if ($o['assembly'] === 'workshop') {
-            return $this->line('assembly', 'Сборка в мастерской: ' . $units . ' шт.', (new WorkshopAssembly())->calculate($units));
+            $calculator = new WorkshopAssembly();
+            $label = 'Сборка в мастерской: ' . $units . ' шт.';
         } elseif ($o['assembly'] === 'onsite') {
-            $quote = (new OnSiteAssembly())->visitPrice($units, $o['distance']);
-            return $this->line('assembly', 'Выездная сборка: ' . $units . ' шт., ' . $o['distance'] . ' км', $quote['rubles'] * 100);
+            $calculator = new OnSiteAssembly();
+            $label = 'Выездная сборка: ' . $units . ' шт., ' . $o['distance'] . ' км';
+        } else {
+            return null;
         }
 
-        return null;
+        return $this->line('assembly', $label, $calculator->calculate($units, $o['distance']));
     }
 
     private function discount(int $subtotal, int $units): array
     {
         // Скидки не суммируются: покупателю автоматически применяется большая.
-        $orderAmountDiscount = (new OrderAmountDiscount())->discount($subtotal);
-        $bundle = (new BundleDiscount())->apply(['units' => $units, 'subtotal_kopecks' => $subtotal]);
-        $saving = $subtotal - $bundle['payable_kopecks'];
+        $orderAmountDiscount = (new OrderAmountDiscount())->calculate($subtotal, $units);
+        $bundleDiscount = (new BundleDiscount())->calculate($subtotal, $units);
 
-        return $this->line('discount', $saving > $orderAmountDiscount ? 'Скидка за комплект' : 'Скидка на сумму покупки', -max($orderAmountDiscount, $saving));
+        return $this->line('discount', $bundleDiscount > $orderAmountDiscount ? 'Скидка за комплект' : 'Скидка на сумму покупки', -max($orderAmountDiscount, $bundleDiscount));
     }
 
     private function warranty(array $o, int $subtotal, int $units): ?array
     {
         if ($o['warranty'] === 'extended') {
-            return $this->line('warranty', 'Гарантия от стоимости: ' . $o['months'] . ' мес.', (new ExtendedWarranty())->premium($subtotal, $o['months']));
+            $calculator = new ExtendedWarranty();
+            $label = 'Гарантия от стоимости: ' . $o['months'] . ' мес.';
         } elseif ($o['warranty'] === 'fixed') {
-            $quote = (new FixedWarranty())->planCost(['units' => $units, 'months' => $o['months']]);
-            return $this->line('warranty', 'Фиксированная гарантия: ' . $o['months'] . ' мес.', $quote['rubles'] * 100);
+            $calculator = new FixedWarranty();
+            $label = 'Фиксированная гарантия: ' . $o['months'] . ' мес.';
+        } else {
+            return null;
         }
 
-        return null;
+        return $this->line('warranty', $label, $calculator->calculate($subtotal, $units, $o['months']));
     }
 
     private function recycling(array $o): ?array
     {
         if ($o['recycling'] === 'weight') {
-            return $this->line('recycling', 'Вывоз старой мебели: ' . $o['old_weight'] . ' кг', (new WeightRecycling())->fee($o['old_weight']));
+            $calculator = new WeightRecycling();
+            $label = 'Вывоз старой мебели: ' . $o['old_weight'] . ' кг';
         } elseif ($o['recycling'] === 'items') {
-            $quote = (new ItemRecycling())->removalCost($o['old_units']);
-            return $this->line('recycling', 'Вывоз старой мебели: ' . $o['old_units'] . ' шт.', $quote['amount_kopecks']);
+            $calculator = new ItemRecycling();
+            $label = 'Вывоз старой мебели: ' . $o['old_units'] . ' шт.';
+        } else {
+            return null;
         }
 
-        return null;
+        return $this->line('recycling', $label, $calculator->calculate($o['old_weight'], $o['old_units']));
     }
 
     private function line(string $code, string $label, int $amount): array
