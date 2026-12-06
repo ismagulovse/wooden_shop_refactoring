@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../services/OrderPricing.php';
 require_once __DIR__ . '/../services/OrderCancellationRule.php';
+require_once __DIR__ . '/../services/Stock.php';
 class Order extends BaseModel
 {
     public const STATUSES = ['new', 'processing', 'confirmed', 'shipped', 'delivered', 'cancelled'];
@@ -10,12 +11,13 @@ class Order extends BaseModel
         $this->db->beginTransaction();
 
         try {
+            $stock = new Stock($this->db);
             $this->lockCart($userId);
             $items = (new Cart())->items($userId);
-            $items = $this->lockItems($items);
+            $items = $stock->lockItems($items);
             $quote = (new \Wooden\OrderPricing())->calculate($items, $options);
             $this->checkQuote($quote, $options);
-            $this->decreaseStockByItems($items);
+            $stock->decrease($items);
 
             $orderId = $this->saveOrder($userId, $payload, $quote);
             $this->saveItems($orderId, $items);
@@ -37,24 +39,6 @@ class Order extends BaseModel
         if (!$lock->fetchColumn()) {
             throw new DomainException('Корзина пуста.');
         }
-    }
-
-    private function lockItems(array $items): array
-    {
-        $productLock = $this->db->prepare('SELECT name, price, stock FROM products WHERE id=:id AND deleted_at IS NULL AND is_active=1 FOR UPDATE');
-        usort($items, static fn($a, $b) => $a['product_id'] <=> $b['product_id']);
-        foreach ($items as &$item) {
-            $productLock->execute(['id' => $item['product_id']]);
-            $fresh = $productLock->fetch();
-            if (!$fresh || (int)$fresh['stock'] < (int)$item['quantity']) {
-                throw new DomainException('Недостаточно товара на складе.');
-            }
-            $item['price'] = $fresh['price'];
-            $item['name'] = $fresh['name'];
-        }
-        unset($item);
-
-        return $items;
     }
 
     private function checkQuote(array $quote, array $options): void
@@ -160,6 +144,7 @@ class Order extends BaseModel
 
         $this->db->beginTransaction();
         try {
+            $stock = new Stock($this->db);
             $lockStmt = $this->db->prepare('SELECT status FROM orders WHERE id = :id LIMIT 1 FOR UPDATE');
             $lockStmt->execute(['id' => $id]);
             $currentStatus = $lockStmt->fetchColumn();
@@ -177,17 +162,17 @@ class Order extends BaseModel
             $isCancellation = $currentStatus !== 'cancelled' && $status === 'cancelled';
             $isReactivation = $currentStatus === 'cancelled' && $status !== 'cancelled';
 
-            $items = $this->orderItemsForStock((int) $id);
+            $items = $stock->orderItems((int) $id);
 
             if ($isReactivation) {
-                $this->decreaseStockByItems($items);
+                $stock->decrease($items);
             }
 
             $stmt = $this->db->prepare('UPDATE orders SET status=:status,updated_at=NOW() WHERE id=:id');
             $stmt->execute(['id' => $id, 'status' => $status]);
 
             if ($isCancellation) {
-                $this->increaseStockByItems($items);
+                $stock->increase($items);
             }
 
             $this->db->commit();
@@ -216,6 +201,7 @@ class Order extends BaseModel
     {
         $this->db->beginTransaction();
         try {
+            $stock = new Stock($this->db);
             // Блокируем заказ до конца отмены, чтобы его не изменили одновременно.
             $stmt = $this->db->prepare("
                 SELECT *, NOW() AS database_time FROM orders
@@ -237,7 +223,7 @@ class Order extends BaseModel
 
             $stmt = $this->db->prepare("UPDATE orders SET status='cancelled', updated_at=NOW() WHERE id=:id");
             $stmt->execute(['id' => $orderId]);
-            $this->increaseStockByItems($this->orderItemsForStock($orderId));
+            $stock->increase($stock->orderItems($orderId));
             $this->db->commit();
             return true;
         } catch (Throwable $e) {
@@ -247,65 +233,4 @@ class Order extends BaseModel
             return false;
         }
     }
-
-    private function orderItemsForStock(int $orderId): array
-    {
-        $stmt = $this->db->prepare('SELECT product_id, quantity FROM order_items WHERE order_id = :order_id');
-        $stmt->execute(['order_id' => $orderId]);
-        return $stmt->fetchAll();
-    }
-
-    private function decreaseStockByItems(array $items): void
-    {
-        $stmt = $this->db->prepare('
-            UPDATE products
-            SET stock = stock - :qty, updated_at = NOW()
-            WHERE id = :product_id
-              AND deleted_at IS NULL
-              AND is_active = 1
-              AND stock >= :required_qty
-        ');
-
-        foreach ($items as $item) {
-            $qty = max(1, (int) ($item['quantity'] ?? 1));
-            $productId = (int) ($item['product_id'] ?? 0);
-
-            if ($productId < 1) {
-                throw new RuntimeException('Некорректный товар в заказе.');
-            }
-
-            $stmt->execute([
-                'qty' => $qty,
-                'required_qty' => $qty,
-                'product_id' => $productId,
-            ]);
-
-            if ($stmt->rowCount() < 1) {
-                throw new RuntimeException('Недостаточно товара на складе.');
-            }
-        }
-    }
-
-    private function increaseStockByItems(array $items): void
-    {
-        $stmt = $this->db->prepare('
-            UPDATE products
-            SET stock = stock + :qty, updated_at = NOW()
-            WHERE id = :product_id
-        ');
-
-        foreach ($items as $item) {
-            $qty = max(1, (int) ($item['quantity'] ?? 1));
-            $productId = (int) ($item['product_id'] ?? 0);
-            if ($productId < 1) {
-                continue;
-            }
-
-            $stmt->execute([
-                'qty' => $qty,
-                'product_id' => $productId,
-            ]);
-        }
-    }
 }
-
