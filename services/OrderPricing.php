@@ -112,13 +112,16 @@ final class OrderPricing
     private function assembly(array $o, int $units): ?array
     {
         if ($o['assembly'] === 'workshop') {
-            return $this->line('assembly', 'Сборка в мастерской: ' . $units . ' шт.', (new WorkshopAssembly())->calculate($units));
+            $calculator = new WorkshopAssembly();
+            $label = 'Сборка в мастерской: ' . $units . ' шт.';
         } elseif ($o['assembly'] === 'onsite') {
-            $quote = (new OnSiteAssembly())->visitPrice($units, $o['distance']);
-            return $this->line('assembly', 'Выездная сборка: ' . $units . ' шт., ' . $o['distance'] . ' км', $quote['rubles'] * 100);
+            $calculator = new OnSiteAssembly();
+            $label = 'Выездная сборка: ' . $units . ' шт., ' . $o['distance'] . ' км';
+        } else {
+            return null;
         }
 
-        return null;
+        return $this->line('assembly', $label, $calculator->calculate($units, $o['distance']));
     }
 
     private function discount(int $subtotal, int $units): array
